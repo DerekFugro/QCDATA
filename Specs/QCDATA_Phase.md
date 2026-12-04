@@ -10,7 +10,7 @@
 > the contract. Where they appear to disagree, the Instructions win — stop and
 > raise it.
 
-**Eight phases. Phase 6 is blocked on information Derek does not yet have, and
+**Eight phases. Phase 6 (the database check) was removed on 2026-12-04, and
 Phase 8 is partly blocked (needs the fuller dataset). Phases 1–5 can be built end to end today and
 produce a working, shippable app without the database check.**
 
@@ -476,7 +476,12 @@ the Phase 3 engine — **no check logic in this layer.**
 
 ---
 
-## Phase 6 — MS SQL database check (C13) — ⛔ BLOCKED
+## Phase 6 — MS SQL database check (C13) — ❌ REMOVED
+
+> **Removed by Derek, 2026-12-04: QCDATA does not check the database.** Do not
+> build anything in this phase. The text below is kept as history only. Phases 7
+> and 8 keep their numbers.
+
 **Complexity:** Moderate
 **Goal:** Reconcile what is on disk against the live MS SQL database.
 
@@ -666,7 +671,7 @@ When in doubt, use the strongest tier. Escalate anything questionable.
 | 3 — Check engine | **Complex** | No |
 | 4 — HTML report | Moderate | No |
 | 5 — GUI | Moderate | No |
-| 6 — MS SQL check | Moderate | **Yes — needs DB details** |
+| 6 — MS SQL check | — | **Removed (2026-12-04)** |
 | 7 — Security and packaging | Moderate | No |
 | 8 — Tuning and signoff | Moderate | Partly — needs the fuller dataset |
 

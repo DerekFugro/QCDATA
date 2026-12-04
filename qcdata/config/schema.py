@@ -16,9 +16,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 
 # C12 (sample-photo receipts) was removed: only photos in the root Images
-# folder matter (confirmed by Derek). The ID is not reused.
+# folder matter (confirmed by Derek). C13 (database) was dropped: QCDATA does
+# not check the database (Derek, 2026-12-04). Neither ID is reused.
 CHECK_IDS = ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11",
-             "C13", "C14", "C15", "C16", "C17", "C18", "C19", "C20", "C21", "C22", "C23")
+             "C14", "C15", "C16", "C17", "C18", "C19", "C20", "C21", "C22", "C23")
 
 DEFAULTS: dict[str, Any] = {
     "data_drives": ["F:", "G:"],
@@ -52,9 +53,6 @@ DEFAULTS: dict[str, Any] = {
         "sbg_cover_tolerance_s": 5.0,  # a session may start/end this long outside the SBG recording
     },
 }
-
-# C13 (database) is off until Phase 6.
-DEFAULTS["checks"]["C13"] = False
 
 _DRIVE_RE = re.compile(r"^[A-Za-z]:$")
 

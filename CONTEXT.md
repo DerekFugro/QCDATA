@@ -56,7 +56,7 @@ Phase 2 (parsers and data model) complete — 2026-10-28.
 
 Phase 1 (environment) complete — 2026-10-28. uv project on Python
 3.13, `uv.lock` in place, package skeleton (`qcdata/core|cli|gui|config`),
-`launch.bat` (development), `.gitignore`, `.env.example`. `qcdata version` works;
+`launch.bat` (development), `.gitignore`. `qcdata version` works;
 4 tests green; pip-audit clean.
 
 This is a **sidewalk** QC project, part of the SidewalkProfilier suite. It is
@@ -108,10 +108,10 @@ line from it, and do not name anything in the codebase "ARAN".
 These are open questions. **Do not invent answers to them.** Each names the work
 it blocks.
 
-1. **MS SQL database details** — blocks **Phase 6** entirely: server, database,
-   schema, tables and columns, expected row grain, read-only credentials. Derek
-   said to hold this until the project is on a machine with access to the live
-   server. Phase 6 starts with an interview, not code.
+1. **No database check.** Derek, 2026-12-04: "I want this app not to check the
+   database" (QCDATA). Phase 6 and check C13 are dropped and will not be built;
+   C13 is gone from the settings and .env.example is deleted. Do not add
+   pyodbc or any database code. The ID C13 is not reused.
 2. **Fuller dataset** — Phase 8. Thresholds come from 2026-10-17 plus, for the
    tail check, every signoff folder. Still provisional.
 3. **Why Derek suspects QC_Video** — no case of it being wrong was found. A

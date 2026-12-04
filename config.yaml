@@ -23,7 +23,7 @@ partial_copy_threshold: 0.5        # above this share of runs with no payload ->
 max_findings_per_check: 500
 expected_acs_version: "2.6.5.774"  # C23: a different version in the Daily -> NEEDS A LOOK
 
-# Turn individual checks on or off. C13 (database) arrives in Phase 6.
+# Turn individual checks on or off. There is no C12 or C13.
 checks:
   C1: true
   C2: true
@@ -36,7 +36,6 @@ checks:
   C9: true
   C10: true
   C11: true
-  C13: false
   C14: true
   C15: true
   C16: true

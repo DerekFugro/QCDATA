@@ -74,10 +74,12 @@ folder, presses one button, and gets:
    the full list is for audit and opens in Excel.
 
 MVP covers the file, filename, log, trigger, and QC_Video checks (C1–C11 and
-C14–C17 below). The database check (C13) is specified here but **deliberately
-deferred to Phase 6** — it cannot be built or tested until the project is on a
-machine with access to the live MS SQL server. Build the data model so C13 drops
-in without rework.
+C14–C17 below).
+
+> **No database check (Derek, 2026-12-04).** QCDATA does not check the MS SQL
+> database and will not. Check C13 and Phase 6 are **removed**. Every later
+> mention in this spec of the database, C13, Phase 6, `pyodbc`, `--no-db` or
+> `.env` database keys is history only: do not build any of it.
 
 ## ⭐ Success criteria:
 1. On the reference day (`SampleData\17thAnd16th\20261017`), that day's section
@@ -264,7 +266,6 @@ engine results and must be rebuilt cleanly on re-run.
 qcdata check <drive_or_folder> [--days 20261017,20261018 | --days all]
                                [--logs PATH] [--config PATH] [--json] [--quiet]
                                [--out PATH] [--no-report]
-                               [--no-db]         (Phase 6: skip the database check)
 qcdata version
 ```
 `<drive_or_folder>` is a drive root (`F:\`, `G:\`) or a copied folder with the same
@@ -734,7 +735,7 @@ enable/disable-able and threshold-able from `config.yaml`, returning zero or mor
 | **C10** | **Lasers**, per run and side: missing / empty / short reported separately — and "recorded no data during the run" when a file's rows all fall outside the run's pulses (quoting any `2501 ... PTP Time is invalid` status message for that side); `frameIndex` gaps; L and R row counts within tolerance | FAIL missing; WARN empty; WARN `frameIndex` gaps (with count); WARN short; WARN L/R beyond tolerance |
 | **C11** | **Every part present, checked separately** — copies often miss whole pieces (one copy arrived with no `SBGData/261017` DataLogger folders and without the previous day's Qinertia projects). Per day: `SBGData/<yymmdd>`, at least one Qinertia project `SBGData/<id>_0001`, the camera log. Per run: DataLogger folder | WARN per missing part, naming what it stops QCDATA from checking (e.g. "no DataLogger folder — photos can't be counted against pulses or timed"; "camera log not found — choose the log folder"). A missing `SBG.log` is **not** a WARN when the FrameID lines give the offset (technical note only); WARN only if neither source exists, because photos then get no PC time |
 | **C12** | *Removed.* Photos outside the root `Images\` folder — the Morning / Mid-Day / Evening sample folders and their `ReadMe.txt` receipts — don't matter (confirmed by Derek). Not checked, not reported. The ID is not reused. | — |
-| **C13** | **DEFERRED to Phase 6.** Every session/section on disk has its expected rows in the MS SQL database, and vice versa | FAIL on disk-not-in-DB; WARN on DB-not-on-disk |
+| **C13** | *Removed.* The database check. QCDATA does not check the database (Derek, 2026-12-04). The ID is not reused. | — |
 | **C14** | **QC_Video verification.** Re-derive the tail shortfall per session-view (as C6) and compare it with every `QC_Video.csv` row: same session, view, last image, and end. Report agreements and disagreements | WARN on any disagreement in either direction ("QC_Video listed X, QCDATA did not" / "QCDATA found X, QC_Video did not"). Agreement is PASS and is reported as "QC_Video verified" |
 | **C15** | **Dropped photos.** Per run and view, by the rules in "Camera pulses": photos vs pulses + 1, after dropping pulses less than 0.13 s after the previous one | PASS: equal, or 1–2 short at the end. WARN: short at the start, or more than 2 short. FAIL: more photos than pulses + 1. Technical section: each no-photo pulse, and any `eventOutB` / `eventInA` disagreement |
 | **C16** | **Stops and time gaps** — gaps between consecutive pulses over `stop_s` | Information, listed per run with photo number and duration. Never raises the verdict — stopping is normal. Crew section shows only a count |
@@ -915,7 +916,7 @@ Verified against the PyPI JSON API on 2026-10-28.
 | **pytest** | **9.2.0** | Test framework. Released 2026-10-27. |
 | **pip-audit** | latest | Dependency vulnerability audit at the final gate. |
 | **PyInstaller** | **6.22.3** | Builds the one-folder `QCDATA.exe` distribution (Phase 7). |
-| **pyodbc** | **5.3.0** | MS SQL. **Phase 6 only** — do not add to dependencies before then. |
+| ~~pyodbc~~ | — | Not used. The database check was removed (2026-12-04). Do not add it. |
 | **defusedxml** | latest | Safe XML parsing of the settings file. |
 
 **Deliberate exclusions, with reasons:**

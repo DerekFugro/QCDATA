@@ -9,7 +9,7 @@ dist/
 # --- uv / virtual environment ---
 .venv/
 
-# --- Secrets (Phase 6) - never commit ---
+# --- Secrets - never commit ---
 .env
 
 # --- QCDATA output and per-user state (never track) ---

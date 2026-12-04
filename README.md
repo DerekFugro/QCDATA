@@ -10,7 +10,8 @@ overwrites an earlier report.
 
 **Status:** Phases 1–5 done (parsers, checks, report, command line, the window
 for the crew). The window still needs Derek's layout review. Not done: the
-database check (Phase 6) and the packaged exe (Phase 7).
+packaged exe (Phase 7). QCDATA does not check the database, and will not:
+that check (C13, Phase 6) was dropped.
 
 ## The goal: sections to re-collect, the same evening
 
@@ -181,7 +182,7 @@ built-in defaults. Any key left out uses its default; an unknown key is an error
 | `partial_copy_threshold` | `0.5` | If more than this share of runs has no payload, report one "partly copied" warning instead of one per run. |
 | `max_findings_per_check` | `500` | After this many findings from one check, the rest become "…and N more like this." |
 | `expected_acs_version` | `2.6.5.774` | The ACS version the Daily should show (C23). |
-| `checks.C1` … `checks.C23` | `true` (C13 `false`) | Turn a check on or off. C13 (database) arrives in Phase 6. There is no C12. |
+| `checks.C1` … `checks.C23` | `true` | Turn a check on or off. There is no C12 or C13. |
 | `thresholds.c6_warn_m` | `3.0` | Photos stop this many metres short of the run's end → NEEDS A LOOK. |
 | `thresholds.c6_fail_m` | `8.0` | … this many metres → PROBLEM FOUND. |
 | `thresholds.c10_max_abs_diff` | `25` | Left and right laser row counts may differ by this many rows … |
