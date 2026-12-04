@@ -43,6 +43,10 @@
   .tech .t { color: var(--muted); font-size: .85rem; display: block; }
   .muted { color: var(--muted); }
   .num { text-align: right; white-space: nowrap; }
+  .secbox { border-width: 2px; color: var(--ink); }
+  .secbox h3 { margin-top: 0; }
+  .secbox table { background: var(--paper); border-radius: 6px; margin-top: 8px; }
+  .secbox td div + div { margin-top: 4px; }
   @media print {
     body { background: #fff; }
     .card, .finding { break-inside: avoid; }
@@ -65,19 +69,80 @@
   </section>
 
   <p class="meta">
-    {{ r.target_name }} &middot; checked {{ r.checked_at_words }} &middot; QCDATA {{ r.version }}
+    {{ r.target_name }} &middot; checked {{ r.checked_at_words }} &middot; took {{ r.timing.seconds | duration }}
+    &middot; QCDATA {{ r.version }}{% if r.revision %} ({{ r.revision }}){% endif %}
     {% if csv_name %}&middot; photo list: <a href="{{ csv_name }}">{{ csv_name }}</a>{% endif %}
   </p>
 
+  {% set many = r.days | length > 1 %}
+  {% macro section_table(kind, sev) %}
+  <table class="sections">
+    <tr>{% if many %}<th>Day</th>{% endif %}<th>Section</th><th>Session</th><th>Why</th><th class="num">km</th></tr>
+    {% for d in r.days %}{% for s in d.sections[kind] %}
+    <tr>
+      {% if many %}<td>{{ d.day | plain_date }}</td>{% endif %}
+      <td><b>{{ s.section }}</b></td>
+      <td>{{ s.session }}</td>
+      <td>
+        {% for why in s.reasons %}<div>{{ why }}</div>{% endfor %}
+        {% for why in s.also %}<div class="muted">Also: {{ why }}</div>{% endfor %}
+      </td>
+      <td class="num">{{ "%.3f" | format(s.km) if s.km is not none else "" }}</td>
+    </tr>
+    {% endfor %}{% endfor %}
+  </table>
+  {% endmacro %}
+
+  <h2 id="sections">Sections</h2>
+  {% if r.section_totals.recollect %}
+  <div class="card secbox FAIL">
+    <h3><span class="chip FAIL">{{ icon("FAIL") }} RE-COLLECT</span>
+      {{ r.section_totals.recollect }} section(s) to re-collect before you leave the area
+      ({{ "%.2f" | format(r.section_totals.recollect_km) }} km)</h3>
+    {{ section_table("recollect", "FAIL") }}
+  </div>
+  {% else %}
+  <div class="card secbox PASS"><b>{{ icon("PASS") }} No sections to re-collect.</b></div>
+  {% endif %}
+  {% if r.section_totals.look %}
+  <div class="card secbox WARN">
+    <h3><span class="chip WARN">{{ icon("WARN") }} NEEDS A LOOK</span>
+      {{ r.section_totals.look }} section(s) need a look
+      ({{ "%.2f" | format(r.section_totals.look_km) }} km)</h3>
+    {{ section_table("look", "WARN") }}
+  </div>
+  {% endif %}
+  <div class="card secbox PASS">
+    <span class="chip PASS">{{ icon("PASS") }} FINE</span>
+    <b>{{ r.section_totals.fine }} section(s) are fine</b> ({{ "%.2f" | format(r.section_totals.fine_km) }} km).
+    {% if r.section_totals.fine %}
+    <details><summary>Show them</summary>
+      {% for d in r.days %}{% if d.sections.fine %}
+      <p>{% if many %}<b>{{ d.day | plain_date }}:</b> {% endif %}{% for s in d.sections.fine %}{{ s.section }}{{ ", " if not loop.last }}{% endfor %}</p>
+      {% endif %}{% endfor %}
+    </details>
+    {% endif %}
+  </div>
+  {% set ns = namespace(other=0) %}
+  {% for d in r.days %}{% set ns.other = ns.other + d.other_findings | length %}{% endfor %}
+  {% if ns.other %}
+  <p class="meta">{{ ns.other }} more thing(s) were found that aren't tied to one section (a damaged file, a missing
+  log, ...). They are listed under each day below.</p>
+  {% endif %}
+
   <div class="card">
     <table>
-      <tr><th>Day</th><th class="num">Sessions checked</th><th class="num">Deleted by crew</th><th class="num">Photos</th><th>Result</th></tr>
+      <tr><th>Day</th><th class="num">Re-collect</th><th class="num">Need a look</th><th class="num">Fine</th><th class="num">Sessions checked</th><th class="num">Deleted by crew</th><th class="num">Photos</th><th class="num">Time to check</th><th>Result</th></tr>
       {% for d in r.days %}
       <tr>
         <td><a href="#day-{{ d.day }}">{{ d.day | plain_date }}</a></td>
+        <td class="num">{{ d.sections.recollect | length }}</td>
+        <td class="num">{{ d.sections.look | length }}</td>
+        <td class="num">{{ d.sections.fine_count }}</td>
         <td class="num">{{ d.stats.runs_checked }}</td>
         <td class="num">{{ d.stats.runs_deleted_by_crew }}</td>
         <td class="num">{{ "{:,}".format(d.stats.photos) }}</td>
+        <td class="num">{{ d.timing.seconds | duration }}</td>
         <td><span class="chip {{ d.verdict }}">{{ icon(d.verdict) }} {{ d.verdict_words }}</span></td>
       </tr>
       {% endfor %}
@@ -98,10 +163,12 @@
   <p class="meta">
     {{ d.stats.runs_checked }} session(s) checked &middot; {{ d.stats.problems }} problem(s) &middot; {{ d.stats.warnings }} warning(s)
     {% if d.stats.daily_meta.get('time_in_motion') %}&middot; time in motion {{ d.stats.daily_meta.get('time_in_motion') }}{% endif %}
+    &middot; checked in {{ d.timing.seconds | duration }}{% if d.stats.sbg_scan_mb %}
+    (reading every byte of the SBG files, {{ d.stats.sbg_scan_mb }} MB: {{ d.timing.sbg_scan_seconds | duration }}){% endif %}
   </p>
 
   {% if d.findings %}
-    <h3>Found</h3>
+    <h3>Everything found, in detail</h3>
     {% for f in d.findings %}
     <div class="finding {{ f.severity }}">
       <span class="chip {{ f.severity }}">{{ icon(f.severity) }} {{ "PROBLEM" if f.severity == "FAIL" else "NEEDS A LOOK" }}</span>
@@ -168,6 +235,21 @@
   <div class="card">
     <ul>{% for f in d.explained %}<li>{{ f.message }}</li>{% endfor %}</ul>
   </div>
+  {% endif %}
+
+  {% if d.sections.no_section %}
+  <details>
+    <summary>Sessions with no section ({{ d.sections.no_section | length }})</summary>
+    <div class="card">
+      <p class="muted">These are not problems. They are on the drive but belong to no section, so they are not checked.</p>
+      <table>
+        <tr><th>Session</th><th>Why it has no section</th><th>What is on the drive</th></tr>
+        {% for s in d.sections.no_section %}
+        <tr><td>{{ s.session }}</td><td>{{ s.why }}</td><td>{{ s.has }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </details>
   {% endif %}
 
   <details>

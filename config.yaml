@@ -21,6 +21,7 @@ sbg_match_tolerance_s: 2           # DataLogger folder name may be 1 s off the r
 expected_step_mm: 750              # cross-check only; the step is derived per run
 partial_copy_threshold: 0.5        # above this share of runs with no payload -> one "partly copied" WARN
 max_findings_per_check: 500
+expected_acs_version: "2.6.5.774"  # C23: a different version in the Daily -> NEEDS A LOOK
 
 # Turn individual checks on or off. C13 (database) arrives in Phase 6.
 checks:
@@ -40,6 +41,12 @@ checks:
   C15: true
   C16: true
   C17: true
+  C18: true    # a laser starts late or stops early while the van is moving
+  C19: true    # photo gaps at the start, middle or end of a session
+  C20: true    # SBG files full of zeros (reads every byte)
+  C21: true    # an SBG recording covers every session
+  C22: true    # a session with both kept (C) and deleted (X) sections
+  C23: true    # ACS version is the expected one
 
 thresholds:
   c6_warn_m: 3.0               # photos stop this far short of the recorded end -> WARN
@@ -52,3 +59,10 @@ thresholds:
   stop_s: 5.0                  # a pulse gap this long counts as a stop
   clock_drift_note_s: 2.0      # PC-vs-GPS drift within a day worth highlighting
   frame_log_tolerance_s: 0.1   # photo-time self-check: allowed deviation from the day's typical camera-log delay (~0.4 s)
+  c18_warn_m: 1.5              # van moved this far with no laser data at the start/end of a session -> WARN
+  c18_fail_m: 8.0              # ... this far -> FAIL
+  c19_warn_m: 1.5              # van moved this far with no photos at the start/end of a session -> WARN
+  c19_mid_warn_m: 3.0          # two photos in a row this far apart on the ground -> WARN
+  c19_fail_m: 8.0              # any photo gap this long -> FAIL
+  sbg_zero_tail_kb: 4          # zeros at the end of an SBG file, this many KB or more -> the file is damaged
+  sbg_cover_tolerance_s: 5.0   # a session may start/end this many seconds outside the SBG recording

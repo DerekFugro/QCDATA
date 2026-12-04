@@ -223,7 +223,10 @@ def test_report_data_is_deterministic(tmp_path, cfg):
                                                 logs=True)])
     a = build(engine.run(root, cfg, days=[DAY]))
     b = build(engine.run(root, cfg, days=[DAY]))
-    a.pop("generated_at"), b.pop("generated_at")
+    for x in (a, b):                       # the clock readings are the only things allowed to differ
+        x.pop("generated_at"), x.pop("timing")
+        for d in x["days"]:
+            d.pop("timing")
     assert a == b
 
 

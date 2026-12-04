@@ -214,11 +214,15 @@ def test_version(capsys):
 def test_reference_report(sample_root, tmp_path, capsys):
     out = tmp_path / "out"
     out.mkdir()
-    code = main(["check", str(sample_root / "17thAnd16th"), "--days", "all", "--json", "--out", str(out)])
+    from tests.conftest import ref_folder
+    code = main(["check", str(ref_folder(sample_root)), "--days", "all", "--json", "--out", str(out)])
     data = json.loads(capsys.readouterr().out)
     days = {d["day"]: d for d in data["days"]}
     assert set(days) == {"20261016", "20261017"}
-    assert days["20261017"]["verdict"] == "PASS"
+    # the renamed sample copy has no Qinertia project for Oct 17: that is its only finding
+    assert [f for f in days["20261017"]["findings"] if "Qinertia" not in f["message"]] == []
+    assert days["20261017"]["sections"]["recollect"] == [] and days["20261017"]["sections"]["look"] == []
+    assert days["20261017"]["sections"]["fine_count"] == 25
     assert len(days["20261017"]["daily"]) == 28
     assert code == {"PASS": 0, "WARN": 1, "FAIL": 2}[data["overall_verdict"]]
     # crew comments are shown word for word

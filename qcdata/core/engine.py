@@ -28,6 +28,7 @@ class DayResult:
     data: DayData
     timing: DayTiming
     stats: dict = field(default_factory=dict)
+    seconds: float = 0.0          # reading + checking this day (not part of the repeatable data)
 
 
 @dataclass
@@ -79,9 +80,11 @@ def _stats(day: DayData, findings: list[Finding], ctx: CheckContext) -> dict:
     stops = sum(len(f.details.get("stops", [])) for f in findings if f.check_id == "C16")
     c14 = next((f.details for f in findings if f.check_id == "C14" and "agreed" in f.details), None)
     return {
-        "runs_in_daily": len(day.daily.run_rows) if day.daily else 0,
+        "sbg_scan_mb": round(day.sbg_scan_bytes / 1_048_576, 1),
+        "runs_in_daily": len({r.run for r in day.daily.run_rows}) if day.daily else 0,
         "runs_checked": len(checked),
-        "runs_deleted_by_crew": sum(1 for rd in day.runs.values() if rd.daily and rd.daily.status == "X"),
+        "runs_deleted_by_crew": sum(1 for rd in day.runs.values() if rd.daily_rows and not rd.checked_rows
+                                    and rd.deleted_rows),
         "photos": photos,
         "stops": stops,
         "warnings": sum(1 for f in findings if f.section == CREW and f.severity is Severity.WARN),
@@ -92,6 +95,7 @@ def _stats(day: DayData, findings: list[Finding], ctx: CheckContext) -> dict:
 
 
 def check_day(day: DayData, cfg: Config) -> DayResult:
+    t0 = time.monotonic()
     ctx = CheckContext(day, cfg)
     findings: list[Finding] = []
     for check in REGISTRY:
@@ -107,16 +111,25 @@ def check_day(day: DayData, cfg: Config) -> DayResult:
     findings = explain.apply(day, findings)
     findings = sorted(_cap(findings, cfg.max_findings_per_check), key=lambda f: f.sort_key)
     verdict = worst(f.severity for f in findings if f.section == CREW)
-    return DayResult(day.day, verdict, findings, day, ctx.timing, _stats(day, findings, ctx))
+    result = DayResult(day.day, verdict, findings, day, ctx.timing, _stats(day, findings, ctx))
+    result.seconds = day.load_seconds + time.monotonic() - t0
+    return result
 
 
 def run(target: Path, cfg: Config, days: list[str] | None = None, extra_log_dir: Path | None = None,
-        *, read_lasers: bool = True) -> CheckRun:
+        *, read_lasers: bool = True, read_sbg_raw: bool = True, progress=None) -> CheckRun:
+    """`progress`, if given, is called with one short plain line per step."""
     t0 = time.monotonic()
+    say = progress or (lambda msg: None)
+    say("Looking at the drive")
     manifest = discover(Path(target), cfg, extra_log_dir)
     chosen = sorted(days) if days else default_days(manifest)
-    loaded = load_days(manifest, chosen, cfg, read_lasers=read_lasers)
-    results = {d: check_day(loaded[d], cfg) for d in chosen}
+    loaded = load_days(manifest, chosen, cfg, read_lasers=read_lasers, read_sbg_raw=read_sbg_raw,
+                       progress=progress)
+    results = {}
+    for d in chosen:
+        say(f"{d}: checking")
+        results[d] = check_day(loaded[d], cfg)
     return CheckRun(Path(target), manifest, results, worst(r.verdict for r in results.values()),
                     time.monotonic() - t0)
 

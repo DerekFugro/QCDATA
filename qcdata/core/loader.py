@@ -10,9 +10,10 @@ from datetime import datetime, timedelta
 
 from qcdata.config.schema import Config
 from qcdata.core.discovery import DayFolder, Manifest, match_datalogger
-from qcdata.core.model import (CameraEvent, DailyFile, DailyRow, ExportRow, FrameLine, LaserFile,
-                               OffsetSample, PhotoSequence, QcVideoRow, RunId, SbgRun,
-                               SettingsInfo, Skipped, StatusMessage)
+from qcdata.core.model import (CameraEvent, DailyFile, DailyRow, ExportRow, FileScan, FrameLine,
+                               LaserFile, OffsetSample, PhotoSequence, QcVideoRow, RunId, SbgRun,
+                               SbgSession, SettingsInfo, Skipped, StatusMessage)
+from qcdata.core.parsers.sbg_raw import scan_datalogger, scan_session
 from qcdata.core.parsers.daily import parse_daily
 from qcdata.core.parsers.export_log import collect_runs, parse_run_list
 from qcdata.core.parsers.gocator import laser_path, parse_laser
@@ -34,7 +35,8 @@ def run_start_pc(run: RunId) -> datetime:
 @dataclass
 class RunData:
     run: RunId
-    daily: DailyRow | None = None
+    daily: DailyRow | None = None          # the row that speaks for the session (a C/V row if there is one)
+    daily_rows: list[DailyRow] = field(default_factory=list)   # every Daily row: one per section
     export_rows: list[ExportRow] = field(default_factory=list)
     in_status_messages: bool = False
     photos: dict[str, PhotoSequence | None] = field(default_factory=dict)  # view -> seq (None = no folder)
@@ -47,6 +49,23 @@ class RunData:
     camera_start_out: datetime | None = None
     camera_stop_in: datetime | None = None
     frame_lines: list[FrameLine] = field(default_factory=list)
+
+    @property
+    def checked_rows(self) -> list[DailyRow]:
+        return [r for r in self.daily_rows if r.is_checked]
+
+    @property
+    def deleted_rows(self) -> list[DailyRow]:
+        return [r for r in self.daily_rows if r.status == "X"]
+
+    @property
+    def sections(self) -> list[str]:
+        """The sections this session is checked for (every section if none is checked)."""
+        out: list[str] = []
+        for r in self.checked_rows or self.daily_rows:
+            if r.section and r.section not in out:
+                out.append(r.section)
+        return out
 
 
 @dataclass
@@ -66,6 +85,12 @@ class DayData:
     unmatched_dataloggers: list[RunId]
     qinertia_projects: list[RunId]
     skipped: list[Skipped] = field(default_factory=list)
+    sbg_sessions: list[SbgSession] = field(default_factory=list)          # raw recordings, by start time
+    datalogger_scans: dict[RunId, list[FileScan]] = field(default_factory=dict)   # by DataLogger folder
+    sbg_scanned: bool = False      # False = the byte-by-byte SBG read was skipped
+    sbg_scan_seconds: float = 0.0
+    sbg_scan_bytes: int = 0
+    load_seconds: float = 0.0
 
 
 def _attach_camera(rd: RunData, events: list[CameraEvent], next_start: datetime | None) -> None:
@@ -82,8 +107,11 @@ def _attach_camera(rd: RunData, events: list[CameraEvent], next_start: datetime 
                               and s_in.pc_time < e.pc_time < limit), None)
 
 
-def load_days(manifest: Manifest, days: list[str], cfg: Config, *, read_lasers: bool = True
-              ) -> dict[str, DayData]:
+def load_days(manifest: Manifest, days: list[str], cfg: Config, *, read_lasers: bool = True,
+              read_sbg_raw: bool = True, progress=None) -> dict[str, DayData]:
+    import time
+
+    say = progress or (lambda msg: None)
     days = [d for d in days if d in manifest.days or True]
     day_set = set(days)
     export_logs = [parse_run_list(p) for p in manifest.run_lists]
@@ -94,6 +122,8 @@ def load_days(manifest: Manifest, days: list[str], cfg: Config, *, read_lasers: 
     out: dict[str, DayData] = {}
 
     for day in days:
+        t_day = time.monotonic()
+        say(f"{day}: reading the day's files")
         folder = manifest.days.get(day)
         daily = parse_daily(folder.daily, day) if folder and folder.daily else None
         status, skipped = (parse_status_messages(folder.status_messages)
@@ -116,7 +146,9 @@ def load_days(manifest: Manifest, days: list[str], cfg: Config, *, read_lasers: 
         for run in sorted(run_ids):
             rd = RunData(run=run)
             if daily:
-                rd.daily = next((r for r in daily.run_rows if r.run == run), None)
+                rd.daily_rows = [r for r in daily.run_rows if r.run == run]
+                rd.daily = next((r for r in rd.daily_rows if r.is_checked),
+                                rd.daily_rows[0] if rd.daily_rows else None)
             rd.export_rows = day_exports.get(run, [])
             rd.in_status_messages = any(m.run == run for m in status)
             img_dir = manifest.image_runs.get(run)
@@ -156,6 +188,20 @@ def load_days(manifest: Manifest, days: list[str], cfg: Config, *, read_lasers: 
                             pairs.append((utc, fl.pc_time))
             clock = offset_from_frame_lines(pairs)
 
+        sessions: list[SbgSession] = []
+        dl_scans: dict[RunId, list[FileScan]] = {}
+        scan_s, scan_bytes = 0.0, 0
+        if read_sbg_raw:
+            say(f"{day}: reading every byte of the SBG files")
+            t0 = time.monotonic()
+            for rid in sorted(k for k in manifest.sbg_sessions if k.day == day):
+                sessions.append(scan_session(rid, manifest.sbg_sessions[rid]))
+            for rid in sorted(k for k in manifest.dataloggers if k.day == day):
+                dl_scans[rid] = scan_datalogger(manifest.dataloggers[rid])
+            scan_s = time.monotonic() - t0
+            scan_bytes = (sum(f.size for s in sessions for f in s.files + ([s.json] if s.json else []))
+                          + sum(f.size for fs in dl_scans.values() for f in fs))
+
         out[day] = DayData(
             day=day, folder=folder, daily=daily, export_found=bool(day_exports), status=status,
             qc_video=qcv, settings=settings, runs=runs, camera_events=day_events,
@@ -164,6 +210,9 @@ def load_days(manifest: Manifest, days: list[str], cfg: Config, *, read_lasers: 
             unmatched_dataloggers=sorted(k for k in manifest.dataloggers if k.day == day and k not in used_loggers),
             qinertia_projects=sorted(k for k in manifest.qinertia_projects if k.day == day),
             skipped=skipped + (daily.skipped if daily else []),
+            sbg_sessions=sessions, datalogger_scans=dl_scans, sbg_scanned=read_sbg_raw,
+            sbg_scan_seconds=scan_s, sbg_scan_bytes=scan_bytes,
+            load_seconds=time.monotonic() - t_day,
         )
     return out
 

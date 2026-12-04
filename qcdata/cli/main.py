@@ -56,6 +56,8 @@ def _build_parser() -> argparse.ArgumentParser:
     c.add_argument("--quiet", action="store_true", help="Print nothing except errors (and --json output).")
     c.add_argument("--out", help="Put the report files in this folder instead of <target>\\_QCDATA. Still only adds files.")
     c.add_argument("--no-report", action="store_true", help="Don't write any files; just print the result.")
+    c.add_argument("--skip-sbg-read", action="store_true",
+                   help="Don't read every byte of the SBG files (faster, but the zero and coverage checks are skipped).")
     return parser
 
 
@@ -109,7 +111,8 @@ def _check(args) -> int:
 
     say(f"Checking {target} ...")
     try:
-        result = engine.run(target, cfg, days, logs)
+        result = engine.run(target, cfg, days, logs, read_sbg_raw=not args.skip_sbg_read,
+                            progress=lambda m: say(f"  {m}"))
     except NotASignoffFolder as exc:
         _err(str(exc))
         return EXIT_UNREADABLE
@@ -139,10 +142,17 @@ def _check(args) -> int:
     elif not args.quiet:
         print(f"{data['overall_verdict_words']} - {data['target_name']}")
         for d in data["days"]:
-            print(f"  {d['day']}: {d['verdict_words']} ({d['stats']['problems']} problem(s), "
-                  f"{d['stats']['warnings']} warning(s), {d['stats']['runs_checked']} session(s) checked)")
-        for item in data["what_to_do"]:
-            print(f"  What to do: {item}")
+            sec = d["sections"]
+            print(f"  {d['day']}: {d['verdict_words']} - {len(sec['recollect'])} section(s) to re-collect, "
+                  f"{len(sec['look'])} need a look, {sec['fine_count']} fine "
+                  f"({d['stats']['runs_checked']} session(s) checked in {d['timing']['seconds']:.0f} s)")
+            for s in sec["recollect"]:
+                print(f"    RE-COLLECT section {s['section']} (session {s['session']}): {s['reasons'][0]}")
+            for s in sec["look"]:
+                print(f"    LOOK AT    section {s['section']} (session {s['session']}): {s['reasons'][0]}")
+            for f in d["other_findings"]:
+                print(f"    {'PROBLEM' if f['severity'] == 'FAIL' else 'LOOK AT'}: {f['message']}")
+        print(f"Checked in {data['timing']['seconds']:.0f} s.")
         if written and written.html:
             print(f"Report: {written.html}")
     return EXIT_FOR[result.verdict]

@@ -1,8 +1,4 @@
-"""`qcdata-gui` entry point.
-
-Phase 1 placeholder: the GUI is built in Phase 5. Exits with a clear message
-so launch.bat can report it.
-"""
+"""`qcdata-gui` entry point: the window the crew uses."""
 
 from __future__ import annotations
 
@@ -10,8 +6,15 @@ import sys
 
 
 def main() -> int:
-    print("The QCDATA window is not built yet (it arrives in Phase 5).", file=sys.stderr)
-    return 1
+    from PySide6.QtWidgets import QApplication
+
+    from qcdata.gui.main_window import MainWindow
+
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName("QCDATA")
+    window = MainWindow()
+    window.show()
+    return app.exec()
 
 
 if __name__ == "__main__":

@@ -15,7 +15,8 @@ from qcdata.core.model import Severity
 
 @pytest.fixture(scope="module")
 def ref(sample_root, cfg):
-    return engine.run(sample_root / "17thAnd16th", cfg, days=["20261016", "20261017"])
+    from tests.conftest import ref_folder
+    return engine.run(ref_folder(sample_root), cfg, days=["20261016", "20261017"])
 
 
 def _text(fs):
@@ -25,7 +26,12 @@ def _text(fs):
 def test_reference_day_verdict(ref):
     r = ref.days["20261017"]
     s = by_section(r)
-    assert r.verdict is Severity.PASS and s["crew"] == []
+    # The renamed copy of the sample ('17thAnd16th2') has no Qinertia project for this day;
+    # that one C11 warning is the only crew finding allowed. The original copy has none.
+    crew = [f for f in s["crew"] if "Qinertia" not in f.message_plain]
+    assert crew == [] and len(s["crew"]) <= 1
+    assert r.verdict is (Severity.WARN if s["crew"] else Severity.PASS)
+    assert not [f for f in r.findings if f.section == "crew" and f.check_id in ("C18", "C19", "C20", "C21", "C22", "C23")]
     assert len(s["explained"]) == 3
     t = _text(s["technical"])
     assert "20261017.141947" in t and "20261017.154142" in t                     # C7

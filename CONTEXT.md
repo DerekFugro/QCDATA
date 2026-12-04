@@ -10,7 +10,31 @@ folder — the day's export files, the collection logs, and the image/profile
 payload — cross-checks them against each other, and writes one plain-language HTML
 report giving a non-technical crew member a PASS / WARN / FAIL verdict.
 
-**Status: Phase 4 (report + CLI) complete — 2026-10-28.** `qcdata check`
+**Status: Batch007 changes + Phase 5 (GUI) built — 2026-12-04, not yet committed
+(waiting for Derek's "commit").** Done from `Specs/QCDATA_Next_Changes.md`:
+- New checks **C18–C23**: C18 laser late/early while moving, C19 photo gaps while
+  moving, C20 SBG files full of zeros (reads every byte), C21 an SBG recording
+  covers every session, C22 session with C and X sections, C23 ACS version.
+- **C18/C19 are a rebuild.** The Nov 2026 reports were made by revision
+  `20261030-1815_10+changes` (later `20261117-1851_11`) — a copy on another
+  machine (reports ran against `E:\`) that was never pushed to `origin` or
+  `qcdata2`. Derek said to rebuild on this base (2026-12-04). Wording and limits
+  were taken from those reports' `findings_*.json`. **When that copy turns up,
+  compare it with this one before merging; do not assume they agree.**
+- A session can have several Daily rows (one per section): `RunData.daily_rows`,
+  `.checked_rows`, `.sections`. A session is "not checked" only when ALL rows are X.
+- Report and window are **section first**: re-collect (red) → needs a look
+  (yellow) → count fine (green); "sessions with no section" at the end.
+- GUI: `qcdata/gui/` (run / results / settings screens, `QThread` worker,
+  remembered folders in `qcdata_state.json`, Qt-free `view_models.py`).
+  Still owed: Derek's layout review, and the `launch.bat` clean-machine check.
+- Reports now carry `revision` (`qcdata/revision.py`) and per-day timing.
+- 162 tests green with sample data. Batch007 `SBGIssue` copy: every known answer
+  for Oct 19, 20, 22 found. **Not tested:** Oct 30/31 and Nov 3 cases and
+  whole-batch timing — the full Batch007 collection is on the VM
+  (`C:\Processing\Buggy\Batch007`), not on this PC.
+
+Phase 4 (report + CLI) complete — 2026-10-28. `qcdata check`
 writes the HTML report, findings JSON and per-photo CSV to `_QCDATA\` (add-only,
 `-2` on a clash; read-only drive → message, nothing written). Exit codes 0–4.
 Report is one offline file, autoescaped, verdict spelled out (greyscale-safe).
@@ -99,6 +123,14 @@ it blocks.
    cross-check. Low priority.
 6. **Which Qinertia project covers which run** — projects are one per SBG session,
    not per run. Phase 2 works out each project's time span.
+7. **The unpushed newer copy** (rev `20261117-1851_11`, has `sbg_firmware` in its
+   stats) — where it is, and what else it changed. Blocks nothing, but C18/C19
+   limits here are inferred, not copied.
+8. **What "session start/end" meant in the newer copy's C18/C19.** Here it is the
+   DataLogger recording (`odometer.txt` first to last record). Unconfirmed.
+9. **Timing on the buggy's PC and for the whole of Batch007** — not measured.
+10. **Phase 5 leftovers:** the Results tab's office table shows photo counts and
+    which checks fired, not longest stop or clock offset as the Instructions list.
 
 **Closed 2026-10-28 (confirmed by Derek):**
 - FIS is not used — never check it, never report it.
@@ -127,6 +159,22 @@ it blocks.
 
 ## Sample / test data (inputs — NOT deliverables)
 Source: `F:\001_BuggyData\001_RawData\100_Signoff`. Read-only.
+
+- **The reference folder is now named `17thAnd16th2`** (seen 2026-12-04); the
+  tests accept either name. This copy has **no Qinertia project for Oct 17**, so
+  Oct 17 shows one C11 warning (NEEDS A LOOK) instead of a clean PASS. All 25
+  sections are fine and C18–C23 find nothing on either day.
+- `F:\001_BuggyData\Buggy Issues\Batch007\5_Data_copies\SBGIssue\` → the Batch007
+  SBG cases (laid out like an `SBGData` folder: `261019`, `261020`, `261022`).
+  No Daily, photos or lasers there. To run QCDATA on it, make a scratch root with
+  a junction named `SBGData` and a made-up Daily per day. Known answers, all
+  found 2026-12-04: Oct 19 recording `141047` turns to zeros at 33.0 MB,
+  `161126` and `171552` all zeros, DataLoggers `161636`/`172157`/`172543` all
+  zeros, `143030` `diag.txt` zeros; Oct 20 14 sessions after the recording ended
+  (17:17:10 UTC); Oct 22 session `171153` after the recording ended (21:03:42).
+- `F:\001_BuggyData\Buggy Issues\Batch007\4_QCDATA\_QCDATA` and
+  `...\Batch008\Nov7 - 17_QCDATA\_QCDATA` → the Nov 2026 reports
+  (`findings_*.json`) from the unpushed newer copy. The source for C18/C19.
 
 - `17thAnd16th\20261017\` → **the reference day. Expected verdict: PASS.**
   Known facts, checked directly on 2026-10-28:
@@ -187,6 +235,8 @@ Source: `F:\001_BuggyData\001_RawData\100_Signoff`. Read-only.
   pulses + 1 is a real problem.
 - **Lasers:** `GoCatorData/<run>/<run with T>L.csv` / `R.csv`. Missing, empty
   (no rows), and short are three different findings. PTP can jump at the start.
+- **Daily:** one session (`FILENAME`) can have **several rows, one per section**.
+  A session is checked when any row is `C`/`V`; not checked only when all are `X`.
 - **Daily:** `C` and `V` checked, `X` not; no Daily row = not part of the day;
   blank `LatBeg`/`LongBeg` is valid; trailing comma on every row; blank spacer at
   row 2; footer rows (`ACS Version`, `Time in motion`) are metadata.
@@ -232,8 +282,17 @@ Source: `F:\001_BuggyData\001_RawData\100_Signoff`. Read-only.
 - **Read the Daily before warning about any run.** The crew's `X` status and
   "Collected Short" comments explain findings; explained findings are shown but
   never raise the verdict.
-- From each DataLogger folder read **only** `eventOutA`, `eventOutB`, `eventInA`,
-  and `utcTime`. Never the large IMU / nav / raw GNSS files.
+- From each DataLogger folder **parse only** `eventOutA`, `eventOutB`, `eventInA`,
+  `utcTime` and `odometer` (wheel speed, for C18/C19). `nav.txt` and `diag.txt`
+  are read byte by byte for zeros only (C20), never parsed. Never the IMU or raw
+  GNSS files.
+- **Raw SBG recordings** (`SBGData\<YYMMDD>\<session>\<day>_<HH>h_<session>.000,
+  .001 …` + `<session>_0001.json`) are read byte by byte (C20). Their time span
+  comes from the sbgECom UTC frames (`FF 5A 02 00`, payload year u16 at +6) in
+  the first and last 2 MB of the good data — verified against Batch007:
+  `20261019.141047.000` good to 33.0 MB, last record 18:38:40 UTC. Qinertia
+  could not use any of that file (its mission started at 18:59:59, the next
+  file), so a file with zeros counts as no recording at all.
 - **Plain language in the UI and report is a hard requirement**, not polish. The
   reader is a non-technical crew member at the end of a long day. Say "collection
   session", not "UniqueRun". Every finding answers "so what do I do?".

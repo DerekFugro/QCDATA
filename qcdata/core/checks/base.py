@@ -57,16 +57,23 @@ def register(cls):
     return cls
 
 
-def run_label(run: RunId, section: str | None = "") -> str:
+def run_label(run: RunId, section: str | list[str] | None = "") -> str:
     """How the crew names a run: 'session 20261017.142417 (section 315330)'.
-    The section number comes from the Daily; left off when there isn't one."""
-    sec = (section or "").strip()
+    The section number comes from the Daily; left off when there isn't one.
+    A session that holds several sections names them all."""
+    if isinstance(section, (list, tuple)):
+        secs = [s.strip() for s in section if s and s.strip()]
+        if len(secs) > 1:
+            return f"session {run.value} (sections {', '.join(secs)})"
+        sec = secs[0] if secs else ""
+    else:
+        sec = (section or "").strip()
     return f"session {run.value} (section {sec})" if sec else f"session {run.value}"
 
 
 def rd_label(rd) -> str:
-    """run_label for a RunData, taking the section from its Daily row."""
-    return run_label(rd.run, rd.daily.section if rd.daily else "")
+    """run_label for a RunData, taking the section(s) from its Daily rows."""
+    return run_label(rd.run, rd.sections)
 
 
 def cap(text: str) -> str:

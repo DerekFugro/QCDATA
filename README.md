@@ -8,26 +8,83 @@ QCDATA only reads the drive. The one thing it adds is a `_QCDATA` folder with th
 report files in it. It never changes, moves or deletes anything, and it never
 overwrites an earlier report.
 
-**Status:** Phases 1–4 done (parsers, checks, report, command line). The window
-for the crew arrives in Phase 5.
+**Status:** Phases 1–5 done (parsers, checks, report, command line, the window
+for the crew). The window still needs Derek's layout review. Not done: the
+database check (Phase 6) and the packaged exe (Phase 7).
+
+## The goal: sections to re-collect, the same evening
+
+The crew runs QCDATA on the buggy at the end of each day. The report and the
+window lead with a short list of **sections to re-collect before they leave the
+area**, then sections that need a look, then a count of sections that are fine.
+We are paid by section, so everything is named by section first, session second.
+
+## The window
+
+Double-click `launch.bat` (or run `uv run qcdata-gui`).
+
+1. **Run** — choose the drive (remembered next time, even if the drive letter
+   changed), tick the day (the newest is ticked), press **Check**.
+2. **Results** — the section list: red **RE-COLLECT** cards, yellow **NEEDS A
+   LOOK** cards, one green line for the sections that are fine. Below that, the
+   things not tied to one section, the Daily, sessions with no section, and a
+   table for the office.
+3. **Settings** — the limits the checks use. Saved to `config.yaml`.
 
 ## What it checks
 
-The day's **Daily** (`<day>\Daily_*.csv`) decides which runs count:
+The day's **Daily** (`<day>\Daily_*.csv`) decides which sessions count. One
+session can have several Daily rows, one per section:
 
-| Daily status | What QCDATA does |
+| Daily rows of a session | What QCDATA does |
 |---|---|
-| `C` collected, `V` verification | Fully checked |
-| `X` deleted | Not checked — listed under "Explained by the crew" |
-| no Daily row | Not part of the day (noted for the office) |
+| at least one `C` (collected) or `V` (verification) | Fully checked |
+| some `C`/`V` and some `X` | Fully checked, and pointed out (C22) so the kept sections aren't dropped |
+| all `X` (deleted) | Not checked — listed under "Explained by the crew" |
+| no Daily row | Not part of the day — listed under "Sessions with no section" |
 
-For every checked run it confirms photos (ROW and Rear), both laser files, the
-SBG DataLogger, the export run list and the status messages are there and agree;
-counts each photo against the GPS camera pulses (`eventOutA`) to find dropped
-photos; and re-checks `QC_Video.csv`. The full list of checks is in
+For every checked session it confirms photos (ROW and Rear), both laser files,
+the SBG DataLogger, the export run list and the status messages are there and
+agree; counts each photo against the GPS camera pulses (`eventOutA`) to find
+dropped photos; and re-checks `QC_Video.csv`. The full list of checks is in
 `Specs/QCDATA_Instructions.md`.
 
+Added December 2026 (from the Batch007 review, `Specs/QCDATA_Next_Changes.md`):
+
+| Check | What it finds | Result |
+|---|---|---|
+| **C18** | A laser starts late or stops early **while the van is moving** (distance from the SBG wheel speed) | more than 1.5 m → NEEDS A LOOK; more than 8 m → PROBLEM |
+| **C19** | Photo gaps while the van is moving: at the start, between two photos, or at the end | start/end more than 1.5 m, middle more than 3 m → NEEDS A LOOK; more than 8 m → PROBLEM |
+| **C20** | SBG files full of zeros. Reads **every byte** of each raw SBG recording file, its `.json`, and each DataLogger's `eventOutA`, `utcTime`, `nav` and `diag` files | all zeros, or real data that turns to zeros → PROBLEM, with the MB and time of the last good record |
+| **C21** | An SBG recording covers every session (the session's `utcTime.txt` time must be inside a whole recording). Also flags empty recording folders and a missing hourly file | no recording → PROBLEM: the session has no GPS and it can't be fixed later |
+| **C22** | A session with both kept (`C`) and deleted (`X`) sections | NEEDS A LOOK |
+| **C23** | The ACS version in the Daily is not `expected_acs_version` | NEEDS A LOOK (a note if no version is found) |
+
+C18 and C19 were rebuilt from the wording of the November 2026 reports; the
+code that made those reports was never pushed. The limits are the ones those
+reports imply and may need adjusting when the two copies are compared.
+
+### How long a check takes
+
+Measured 2026-12-04 on Derek's workstation (data on a local drive):
+
+| What | Time |
+|---|---|
+| Reference day Oct 17 (25 sessions, 8,182 photos, 376 MB of SBG files read byte by byte) | 3 s (15 s the first time, before Windows had the files cached) |
+| Reference day Oct 16 (4 sessions, 191 MB of SBG files) | 2 s |
+| Batch007 SBG files only: Oct 19 (203 MB) / Oct 20 (107 MB) / Oct 22 (56 MB) | 1.6 s / 2.0 s / 0.2 s |
+
+The target is one day in 1–2 minutes on the buggy's PC. The time for each day,
+and for the whole check, is printed in the report. **Not yet measured:** the
+buggy's PC, and the whole Batch007 collection (it is on the VM, not on this PC).
+
 ## The report files
+
+The report is **section first**: sections to re-collect (red, with the session,
+the reason and the km), sections that need a look (yellow), a count of sections
+that are fine (green). Sessions with no section (false starts, logger-only
+folders, not in the Daily) are listed near the end and are not problems. The
+day-by-day detail follows.
 
 Each check adds three new files to `<drive>\_QCDATA\` (or the `--out` folder):
 
@@ -63,7 +120,7 @@ headings are on the row after them.
 ```
 qcdata check <drive_or_folder> [--days 20261016,20261017 | --days all]
                                [--logs PATH] [--config PATH] [--json] [--quiet]
-                               [--out PATH] [--no-report]
+                               [--out PATH] [--no-report] [--skip-sbg-read]
 qcdata version
 ```
 
@@ -76,6 +133,7 @@ qcdata version
 | `--quiet` | Print nothing except errors. |
 | `--out` | Save the report files in this folder instead of `<drive>\_QCDATA`. Still only adds files. |
 | `--no-report` | Don't write any files. |
+| `--skip-sbg-read` | Don't read every byte of the SBG files. Faster, but C20 and C21 are skipped. |
 
 There is no option to overwrite anything.
 
@@ -122,7 +180,8 @@ built-in defaults. Any key left out uses its default; an unknown key is an error
 | `expected_step_mm` | `750` | Photo spacing, as a cross-check (the real step is worked out per run). |
 | `partial_copy_threshold` | `0.5` | If more than this share of runs has no payload, report one "partly copied" warning instead of one per run. |
 | `max_findings_per_check` | `500` | After this many findings from one check, the rest become "…and N more like this." |
-| `checks.C1` … `checks.C17` | `true` (C13 `false`) | Turn a check on or off. C13 (database) arrives in Phase 6. |
+| `expected_acs_version` | `2.6.5.774` | The ACS version the Daily should show (C23). |
+| `checks.C1` … `checks.C23` | `true` (C13 `false`) | Turn a check on or off. C13 (database) arrives in Phase 6. There is no C12. |
 | `thresholds.c6_warn_m` | `3.0` | Photos stop this many metres short of the run's end → NEEDS A LOOK. |
 | `thresholds.c6_fail_m` | `8.0` | … this many metres → PROBLEM FOUND. |
 | `thresholds.c10_max_abs_diff` | `25` | Left and right laser row counts may differ by this many rows … |
@@ -133,13 +192,25 @@ built-in defaults. Any key left out uses its default; an unknown key is an error
 | `thresholds.stop_s` | `5.0` | A gap between pulses this long counts as a stop. |
 | `thresholds.clock_drift_note_s` | `2.0` | PC-vs-GPS clock drift within a day worth noting for the office. |
 | `thresholds.frame_log_tolerance_s` | `0.1` | Photo-time self-check: allowed difference from the day's usual camera-log delay. |
+| `thresholds.c18_warn_m` / `c18_fail_m` | `1.5` / `8.0` | Metres the van moved with no laser data at the start or end of a session. |
+| `thresholds.c19_warn_m` / `c19_fail_m` | `1.5` / `8.0` | Metres the van moved with no photos at the start or end of a session. |
+| `thresholds.c19_mid_warn_m` | `3.0` | Metres between two photos in a row → NEEDS A LOOK (`c19_fail_m` → PROBLEM). |
+| `thresholds.sbg_zero_tail_kb` | `4` | Zeros at the end of an SBG file, this many KB or more → the file is damaged. |
+| `thresholds.sbg_cover_tolerance_s` | `5.0` | A session may start or end this many seconds outside the SBG recording. |
+
+The Settings tab of the window changes `expected_acs_version` and the
+`thresholds.*` values. It rewrites only those lines, so comments in the file stay.
 
 ## Development
 
 - Double-click `launch.bat` (sets up the environment with `uv` on first run).
 - `uv run qcdata check <folder>` · `uv run pytest`
 - Tests that use real data read `QCDATA_SAMPLE_ROOT` (default
-  `F:\001_BuggyData\001_RawData\100_Signoff`) and skip if it isn't there.
+  `F:\001_BuggyData\001_RawData\100_Signoff`) and skip if it isn't there. The
+  reference folder may be named `17thAnd16th` or `17thAnd16th2`.
+- The window's tests run with no screen (`QT_QPA_PLATFORM=offscreen`).
+- Every report records the code revision that made it
+  (`<commit date>-<time>_<commit count>[+changes]`).
 
 The spec is in `Specs/QCDATA_Instructions.md`; the build plan in
 `Specs/QCDATA_Phase.md`; orientation in `CONTEXT.md`.

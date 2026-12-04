@@ -22,8 +22,8 @@ def test_cli_version_prints_and_exits_zero(capsys) -> None:
     assert qcdata.__version__ in capsys.readouterr().out
 
 
-def test_cli_check_not_built_yet_exits_3() -> None:
-    assert main(["check", "F:\\"]) == 3
+def test_cli_check_missing_folder_exits_3(tmp_path) -> None:
+    assert main(["check", str(tmp_path / "not-here")]) == 3
 
 
 def test_core_never_imports_qt() -> None:

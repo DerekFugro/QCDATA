@@ -25,10 +25,19 @@ def plain_date(day: str) -> str:
     return f"{d:%A}, {d:%B} {d.day}, {d.year}"
 
 
+def duration(seconds: float) -> str:
+    """'42 s' or '1 min 35 s'."""
+    s = int(round(seconds))
+    if seconds < 10:
+        return f"{seconds:.1f} s"
+    return f"{s} s" if s < 60 else f"{s // 60} min {s % 60} s"
+
+
 def _env() -> Environment:
     env = Environment(loader=FileSystemLoader(str(TEMPLATES)), autoescape=True,
                       undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
     env.filters["plain_date"] = plain_date
+    env.filters["duration"] = duration
     env.globals["icon"] = lambda v: _ICON.get(v, "")
     return env
 

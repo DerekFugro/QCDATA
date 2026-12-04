@@ -18,7 +18,7 @@ import yaml
 # C12 (sample-photo receipts) was removed: only photos in the root Images
 # folder matter (confirmed by Derek). The ID is not reused.
 CHECK_IDS = ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11",
-             "C13", "C14", "C15", "C16", "C17")
+             "C13", "C14", "C15", "C16", "C17", "C18", "C19", "C20", "C21", "C22", "C23")
 
 DEFAULTS: dict[str, Any] = {
     "data_drives": ["F:", "G:"],
@@ -30,6 +30,7 @@ DEFAULTS: dict[str, Any] = {
     "expected_step_mm": 750,
     "partial_copy_threshold": 0.5,
     "max_findings_per_check": 500,
+    "expected_acs_version": "2.6.5.774",   # C23: any other version in the Daily is a WARN
     "checks": {cid: True for cid in CHECK_IDS},
     "thresholds": {
         "c6_warn_m": 3.0,              # tail shortfall (photo count x 0.75 m vs recorded end)
@@ -42,6 +43,13 @@ DEFAULTS: dict[str, Any] = {
         "stop_s": 5.0,                 # pulse gap counted as a stop
         "clock_drift_note_s": 2.0,     # PC-vs-GPS drift within a day worth highlighting
         "frame_log_tolerance_s": 0.1,  # FrameID self-check: allowed deviation from the day's typical log delay
+        "c18_warn_m": 1.5,             # van moved this far with no laser data at the start/end -> WARN
+        "c18_fail_m": 8.0,             # ... this far -> FAIL
+        "c19_warn_m": 1.5,             # van moved this far with no photos at the start/end -> WARN
+        "c19_mid_warn_m": 3.0,         # two photos in a row this far apart -> WARN
+        "c19_fail_m": 8.0,             # any photo gap this long -> FAIL
+        "sbg_zero_tail_kb": 4,         # zeros at the end of an SBG file, this many KB or more -> damaged
+        "sbg_cover_tolerance_s": 5.0,  # a session may start/end this long outside the SBG recording
     },
 }
 
@@ -67,6 +75,13 @@ class Thresholds:
     stop_s: float
     clock_drift_note_s: float
     frame_log_tolerance_s: float
+    c18_warn_m: float
+    c18_fail_m: float
+    c19_warn_m: float
+    c19_mid_warn_m: float
+    c19_fail_m: float
+    sbg_zero_tail_kb: int
+    sbg_cover_tolerance_s: float
 
 
 @dataclass(frozen=True)
@@ -82,6 +97,7 @@ class Config:
     expected_step_mm: int
     partial_copy_threshold: float
     max_findings_per_check: int
+    expected_acs_version: str
     checks: dict[str, bool]
     thresholds: Thresholds
 
@@ -139,8 +155,10 @@ def _validate(d: dict) -> Config:
     for key, value in t.items():
         if value < 0:
             raise ConfigError(f"'thresholds.{key}' must not be negative.")
-    if t["c6_fail_m"] < t["c6_warn_m"]:
-        raise ConfigError("'thresholds.c6_fail_m' must be at least 'thresholds.c6_warn_m'.")
+    for lo, hi in (("c6_warn_m", "c6_fail_m"), ("c18_warn_m", "c18_fail_m"),
+                   ("c19_warn_m", "c19_fail_m"), ("c19_mid_warn_m", "c19_fail_m")):
+        if t[hi] < t[lo]:
+            raise ConfigError(f"'thresholds.{hi}' must be at least 'thresholds.{lo}'.")
     if not 0 < d["partial_copy_threshold"] <= 1:
         raise ConfigError("'partial_copy_threshold' must be between 0 and 1.")
     for key in ("expected_step_mm", "max_findings_per_check"):
@@ -158,9 +176,58 @@ def _validate(d: dict) -> Config:
         expected_step_mm=d["expected_step_mm"],
         partial_copy_threshold=d["partial_copy_threshold"],
         max_findings_per_check=d["max_findings_per_check"],
+        expected_acs_version=d["expected_acs_version"],
         checks=dict(d["checks"]),
         thresholds=Thresholds(**t),
     )
+
+
+def _fmt(value: Any) -> str:
+    if isinstance(value, str):
+        return '"' + value.replace('"', "") + '"'
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+
+def save_settings(path: Path, updates: dict[str, Any]) -> Config:
+    """Change settings in config.yaml and return the new Config.
+
+    `updates` maps 'thresholds.<name>' or a top-level name to its new value.
+    The values are validated first (ConfigError if not); then only those lines
+    of the file are rewritten, so the comments Derek wrote stay where they are.
+    """
+    path = Path(path)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    given = yaml.safe_load(text) or {} if text else {}
+    if not isinstance(given, dict):
+        raise ConfigError("config.yaml must contain 'key: value' settings.")
+    for dotted, value in updates.items():
+        if "." in dotted:
+            section, key = dotted.split(".", 1)
+            given.setdefault(section, {})[key] = value
+        else:
+            given[dotted] = value
+    cfg = _validate(_merge(DEFAULTS, given, ""))            # raises ConfigError before anything is written
+
+    lines = text.splitlines()
+    for dotted, value in updates.items():
+        section, _, key = dotted.rpartition(".")
+        pattern = re.compile(rf"^(\s*{re.escape(key)}\s*:\s*)([^#]*?)(\s*(#.*)?)$")
+        for i, line in enumerate(lines):
+            m = pattern.match(line)
+            if m and bool(section) == line.startswith((" ", "\t")):
+                lines[i] = f"{m.group(1)}{_fmt(value)}{m.group(3)}"
+                break
+        else:
+            if section:
+                head = next((i for i, l in enumerate(lines) if l.rstrip() == f"{section}:"), None)
+                if head is None:
+                    lines += ["", f"{section}:"]
+                    head = len(lines) - 1
+                lines.insert(head + 1, f"  {key}: {_fmt(value)}")
+            else:
+                lines.append(f"{key}: {_fmt(value)}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return cfg
 
 
 def default_config() -> Config:

@@ -35,6 +35,13 @@ class FakeRun:
     laser_rows_by_side: dict | None = None      # e.g. {"R": 30}
     laser_start_pulse: dict | None = None       # side -> first pulse index the laser covers
     camera_start_after_pulse: int | None = None # camera log StartAcquisition after this pulse index
+    section: str | None = None     # Daily HEADER; default 3000<last two digits of the run>
+    extra_daily: tuple[tuple[str, str], ...] = ()   # more Daily rows for this session: (section, status)
+    odometer: bool = True          # write odometer.txt (van moves 1.5 m/s between first and last pulse)
+    moving_before_s: float = 0.0   # the van is already moving this long before the first pulse
+    moving_after_s: float = 0.0    # ... and keeps moving this long after the last pulse
+    pulse_gap: tuple[int, float] | None = None   # (after pulse number, extra seconds) - van keeps moving
+    zero_files: tuple[str, ...] = ()   # DataLogger files to overwrite with zeros, or ("*",) for all
 
 
 @dataclass
@@ -47,6 +54,11 @@ class FakeDay:
     logs: bool = False             # write SBG.log (clock) + camera log
     qc_video_rows: list[str] | None = None   # None = no QC_Video.csv
     qinertia: bool = True          # write an SBGData/<day>.120000_0001 project folder
+    sbg_session: bool = True       # write one raw SBG recording that covers every run
+    session_ends_before: str | None = None   # the recording stops 30 s before this run starts
+    session_zero: str = ""         # "all" = every file zeros; "tail" = the .000 file turns to zeros half way
+    session_empty: bool = False    # the recording folder exists but holds nothing
+    session_missing_part: bool = False   # .000 and .002 exist, .001 doesn't
 
 
 def _w(path: Path, text: str, newline: str = "\n") -> Path:
@@ -84,8 +96,11 @@ def build(root: Path, days: list[FakeDay], *, payload_names=("Images", "GoCatorD
             for r in fd.runs:
                 if r.status is None:
                     continue
-                lines.append(f"[{r.run}],1700,3000{r.run[-2:]},5,1,0,0.1,0.1,0.1,5-City Primary,"
-                             f"{r.comment},SJO,{r.status},,,NoSolution,Sat Oct 17 15:00:00 2026,,")
+                rows_for_run = [(r.section or f"3000{r.run[-2:]}", r.status, r.comment)]
+                rows_for_run += [(sec, st, "") for sec, st in r.extra_daily]
+                for sec, st, comment in rows_for_run:
+                    lines.append(f"[{r.run}],1700,{sec},5,1,0,0.1,0.1,0.1,5-City Primary,"
+                                 f"{comment},SJO,{st},,,NoSolution,Sat Oct 17 15:00:00 2026,,")
             lines += [",,,,,,,,,,,,,Averages:,,,", "," * 18, f"ACS Version {fd.acs_version},,",
                       "Daily Report Version 1.0.0.0,,", "Time in motion - 1h 2m 3s,,"]
             _w(dd / f"Daily_ARAN01_{fd.day}.csv", "\n".join(lines) + "\n")
@@ -154,6 +169,8 @@ def build(root: Path, days: list[FakeDay], *, payload_names=("Images", "GoCatorD
                 cam_lines += [_cam_line(start_utc - 0.3, "VC2_StartAcquisition in"),
                               _cam_line(start_utc, "VC2_StartAcquisition out"),
                               _cam_line(stop_utc, "VC2_StopAcquisition in")]
+        if fd.sbg_session and any(r.with_sbg for r in fd.runs):
+            _write_session(sbg, fd)
         if fd.logs:
             ld = dd / "Logs" / "ARAN01-SERVER"
             _w(ld / "ARAN01-Server-SBG.log", "".join(sorted(sbg_lines)))
@@ -168,12 +185,25 @@ def _write_sbg(sbg: Path, r: FakeRun) -> None:
     utc0 = run_utc_start(r.run)
     n_pulses = r.pulses if r.pulses is not None else r.photos - 1
     dev0 = 3_000_000_000
-    pulses = [dev0 + int((1.0 + 0.5 * i) * 1e6) for i in range(n_pulses)]
+    lead = 1.0 + r.moving_before_s          # the logger starts this long before the first pulse
+    pulses = [dev0 + int((lead + 0.5 * i) * 1e6) for i in range(n_pulses)]
+    gap_s = 0.0
+    if r.pulse_gap is not None:
+        after, gap_s = r.pulse_gap
+        pulses = [p + (int(gap_s * 1e6) if i >= after else 0) for i, p in enumerate(pulses)]
     if r.extra_pulse_after is not None:
         p = pulses[r.extra_pulse_after - 1] + 50_000
         pulses.insert(r.extra_pulse_after, p)
-    span = 3 + int(0.5 * max(n_pulses, 1)) + 2
-    utc_rows = [(dev0 + int(i * 1e6), utc0 - 1.0 + i) for i in range(span)]
+    span = 3 + int(0.5 * max(n_pulses, 1) + gap_s + r.moving_after_s + r.moving_before_s) + 2
+    utc_rows = [(dev0 + int(i * 1e6), utc0 - lead + i) for i in range(span)]
+    if r.odometer:
+        go = (pulses[0] if pulses else dev0) - int(r.moving_before_s * 1e6)
+        halt = (pulses[-1] if pulses else dev0) + int(r.moving_after_s * 1e6)
+        od = ["timestamp\tstatus\tvelocity", "(us)\t(na)\t(m.s^-1)"]
+        for i in range((span - 1) * 20 + 1):
+            dv = dev0 + i * 50_000
+            od.append(f"{dv:>10d}\t0x0000\t{1.5 if go <= dv <= halt else 0.0:.9f}")
+        _w(folder / "odometer.txt", "\n".join(od) + "\n", "\r\n")
     if r.rollover_at_pulse is not None:
         # shift so the counter passes 2**32 just before that pulse
         shift = 2**32 - pulses[r.rollover_at_pulse] + 10
@@ -193,6 +223,61 @@ def _write_sbg(sbg: Path, r: FakeRun) -> None:
         ut.append(f"{d:>10d}\t0x00a7\t0\t{g.tm_year}\t{g.tm_mon}\t{g.tm_mday}\t{g.tm_hour}\t"
                   f"{g.tm_min}\t{g.tm_sec}\t0")
     _w(folder / "utcTime.txt", "\n".join(ut) + "\n", "\r\n")
+    _w(folder / "nav.txt", "timestamp\tstatus\tvelN\n(us)\t(na)\t(m.s^-1)\n" + f"{dev0}\t0x2c\t0.1\n" * 20, "\r\n")
+    _w(folder / "diag.txt", f"{dev0} *INFO * log from DSP: fine\n", "\r\n")
+    for name in (p.name for p in folder.iterdir()) if "*" in r.zero_files else r.zero_files:
+        p = folder / name
+        p.write_bytes(b"\x00" * p.stat().st_size)
+
+
+def run_utc_span(r: FakeRun) -> tuple[float, float]:
+    """First and last utcTime record of a fake run."""
+    n_pulses = r.pulses if r.pulses is not None else r.photos - 1
+    gap_s = r.pulse_gap[1] if r.pulse_gap else 0.0
+    span = 3 + int(0.5 * max(n_pulses, 1) + gap_s + r.moving_after_s + r.moving_before_s) + 2
+    u0 = run_utc_start(r.run) - 1.0 - r.moving_before_s
+    return u0, u0 + span - 1
+
+
+def utc_frame(utc: float) -> bytes:
+    """One sbgECom UTC-time frame, as the SBG recorder writes it."""
+    import struct
+    import time as _t
+    g = _t.gmtime(utc)
+    payload = struct.pack("<IHHbbbbbiI", 0, 0xA7, g.tm_year, g.tm_mon, g.tm_mday, g.tm_hour, g.tm_min,
+                          g.tm_sec, 0, 0) + b"\x01" * 12
+    return b"\xff\x5a\x02\x00" + struct.pack("<H", len(payload)) + payload + b"\x12\x34\x33"
+
+
+def session_bytes(start_utc: float, end_utc: float) -> bytes:
+    """A recording: one UTC frame a second with some other data between."""
+    return b"".join(utc_frame(start_utc + i) + b"\x11" * 300 for i in range(int(end_utc - start_utc) + 1))
+
+
+def _write_session(sbg: Path, fd: FakeDay) -> None:
+    runs = [r for r in fd.runs if r.with_sbg]
+    start = min(run_utc_span(r)[0] for r in runs) - 60
+    end = max(run_utc_span(r)[1] for r in runs) + 60
+    if fd.session_ends_before:
+        end = run_utc_start(fd.session_ends_before) - 30
+    t = _display(start)
+    name = f"{fd.day}.{t:%H%M%S}"
+    folder = sbg / fd.day[2:] / name
+    folder.mkdir(parents=True, exist_ok=True)
+    if fd.session_empty:
+        return
+    data = session_bytes(start, end)
+    stem = f"{fd.day}_{t:%H}h_{name}"
+    js = b'{"device": {"serialNumber": "000061421"}}'
+    if fd.session_zero == "all":
+        data, js = b"\x00" * len(data), b"\x00" * len(js)
+    elif fd.session_zero == "tail":
+        half = len(data) // 2
+        data = data[:half] + b"\x00" * (len(data) - half)
+    (folder / f"{stem}.000").write_bytes(data)
+    if fd.session_missing_part:
+        (folder / f"{stem}.002").write_bytes(session_bytes(end + 3601, end + 3610))
+    (folder / f"{name}_0001.json").write_bytes(js)
 
 
 # Fixture PC clock: the PC shows true local EDT (UTC-4) with no error.

@@ -63,6 +63,7 @@ class Manifest:
     acs_logs: list[LogFile]
     extra_log_dir: Path | None
     unreadable: list[str] = field(default_factory=list)
+    sbg_sessions: dict[RunId, Path] = field(default_factory=dict)   # raw recording folders
 
     def sbg_day_dirs(self) -> list[str]:
         if not self.sbg_dir:
@@ -176,6 +177,7 @@ def discover(root: Path, cfg: Config, extra_log_dir: Path | None = None) -> Mani
 
     # DataLogger folders and Qinertia projects
     dataloggers: dict[RunId, Path] = {}
+    sessions: dict[RunId, Path] = {}
     qinertia: dict[RunId, Path] = {}
     if sbg:
         for e in _scandir(sbg):
@@ -186,6 +188,8 @@ def discover(root: Path, cfg: Config, extra_log_dir: Path | None = None) -> Mani
                     m = DATALOGGER_RE.match(sub.name)
                     if sub.is_dir() and m:
                         dataloggers[RunId(m.group(1))] = Path(sub.path)
+                    elif sub.is_dir() and "[" not in sub.name and (rid := RunId.parse(sub.name)):
+                        sessions[rid] = Path(sub.path)
             elif m := QINERTIA_RE.match(e.name):
                 qinertia[RunId(m.group(1))] = Path(e.path)
 
@@ -233,6 +237,7 @@ def discover(root: Path, cfg: Config, extra_log_dir: Path | None = None) -> Mani
         dataloggers=dataloggers, qinertia_projects=qinertia, run_lists=sorted(run_lists),
         export_process_logs=sorted(process_logs), acs_logs=sorted(logs, key=lambda l: str(l.path)),
         extra_log_dir=Path(extra_log_dir) if extra_log_dir else None,
+        sbg_sessions=sessions,
     )
 
 

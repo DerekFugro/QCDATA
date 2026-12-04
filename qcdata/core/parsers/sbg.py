@@ -79,6 +79,19 @@ def parse_utc_file(path: Path) -> tuple[list[tuple[int, float]], int]:
     return [(dv, u) for dv, (_, u) in zip(dev, raw)], skipped
 
 
+def parse_odometer_file(path: Path) -> tuple[list[tuple[int, float]], int]:
+    """[(unwrapped device us, wheel speed m/s)], skipped."""
+    rows, skipped = _rows(path)
+    raw: list[tuple[int, float]] = []
+    for r in rows:
+        try:
+            raw.append((int(r[0]), float(r[2])))
+        except (IndexError, ValueError):
+            skipped += 1
+    dev, _ = unwrap([x[0] for x in raw])
+    return [(dv, v) for dv, (_, v) in zip(dev, raw)], skipped
+
+
 def align(series: list[int], table: list[tuple[int, float]]) -> list[int]:
     """Shift a separately-unwrapped series by whole rollovers so it lands on the
     utcTime table's clock."""
@@ -134,6 +147,13 @@ def load_sbg_run(folder_run: RunId, folder: Path) -> SbgRun:
             extra[name] = align(vals, table)
         else:
             extra[name] = None
+    odo: list[tuple[int, float]] = []
+    o_path = folder / "odometer.txt"
+    if o_path.exists():
+        odo, s = parse_odometer_file(o_path)
+        skipped += s
+        shifted = align([d for d, _ in odo], table)
+        odo = [(d, v) for d, (_, v) in zip(shifted, odo)]
     return SbgRun(folder_run=folder_run, folder=folder, pulses_us=pulses,
                   pulses_b_us=extra["eventOutB.txt"], responses_us=extra["eventInA.txt"],
-                  utc_table=table, rollovers=rollovers, skipped_lines=skipped)
+                  utc_table=table, rollovers=rollovers, skipped_lines=skipped, odometer=odo)

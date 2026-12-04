@@ -205,6 +205,43 @@ class SbgRun:
     utc_table: list[tuple[int, float]]  # (unwrapped device us, UTC epoch s)
     rollovers: int             # counter rollovers seen in eventOutA
     skipped_lines: int
+    odometer: list[tuple[int, float]] = field(default_factory=list)  # (unwrapped device us, wheel speed m/s)
+
+
+@dataclass(frozen=True)
+class FileScan:
+    """One file read byte by byte: how big it is and where the real data stops."""
+
+    path: Path
+    part: int | None           # 0 for ".000", 1 for ".001"; None for other files
+    size: int
+    good_bytes: int            # offset just past the last byte that isn't zero
+    first_utc: float | None    # GPS time of the first/last record in the good part
+    last_utc: float | None
+    error: str | None = None   # the file couldn't be read
+
+    @property
+    def all_zero(self) -> bool:
+        return self.size > 0 and self.good_bytes == 0
+
+    @property
+    def zero_tail(self) -> int:
+        return self.size - self.good_bytes
+
+
+@dataclass
+class SbgSession:
+    """One raw SBG recording folder: SBGData/<yymmdd>/<session>/."""
+
+    run: RunId                 # from the folder name (PC time the recording started)
+    folder: Path
+    files: list[FileScan]      # the hourly recording files, in order
+    json: FileScan | None
+    missing_parts: list[int]   # e.g. [1] when .000 and .002 exist but .001 doesn't
+
+    @property
+    def empty(self) -> bool:
+        return not self.files
 
 
 # ---------------------------------------------------------------- logs
