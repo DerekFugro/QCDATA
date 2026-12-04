@@ -172,3 +172,52 @@ def test_settings_edit_persists(window, tmp_path):
     s._on_reset_button_clicked()
     assert load_config(tmp_path / "config.yaml").thresholds.c19_fail_m == 8.0
     assert s.form_layout.rowCount() == rows                       # rebuilt, not duplicated
+
+# ------------------------------------------------------------- what to check (the five tick boxes)
+def test_every_check_is_in_exactly_one_group():
+    from qcdata.core import groups
+    from qcdata.core.checks import REGISTRY
+    grouped = [c for g in groups.GROUPS for c in g.checks]
+    assert sorted(grouped) == sorted(c.id for c in REGISTRY) and len(grouped) == len(set(grouped))
+    assert groups.clean(["sbg", "nonsense", "photos"]) == ("photos", "sbg")
+
+
+def test_skipped_group_is_not_checked_and_the_report_says_so(tmp_path, cfg):
+    from qcdata.core.report.render import render_html
+    root = drive(tmp_path, session_zero="all")                    # SBG files full of zeros: a FAIL
+    full = engine.run(root, cfg, days=[DAY])
+    part = engine.run(root, cfg, days=[DAY], skip_groups=("sbg", "technical"))
+    assert full.verdict.value == "FAIL" and part.verdict.value == "PASS"
+    ids = {f.check_id for f in part.days[DAY].findings}
+    assert not ids & {"C20", "C21", "C8", "C9", "C16", "C17"}
+    assert part.days[DAY].data.sbg_scan_bytes == 0                # the slow read was skipped too
+    data = build(part)
+    assert data["not_checked"] == ["SBG", "Technical info"] and build(full)["not_checked"] == []
+    assert "NOT CHECKED: SBG, Technical info" in vm.banner(data).text
+    assert "NOT CHECKED this time: SBG, Technical info." in render_html(data, "images.csv", "findings.json")
+    assert "NOT CHECKED" not in render_html(build(full), "images.csv", "findings.json")
+
+
+def test_tick_boxes_choose_what_is_checked_and_are_remembered(app, window, tmp_path):
+    rs = window.run_screen
+    assert list(rs.group_boxes) == ["paperwork", "photos", "lasers", "sbg", "technical"]
+    assert rs.skip_groups() == () and all(b.isChecked() for b in rs.group_boxes.values())
+    root = drive(tmp_path, session_zero="all")
+    rs.group_boxes["sbg"].setChecked(False)
+    run_check(app, window, root)
+    assert "PASS" in rs.verdict_banner.text() and "NOT CHECKED: SBG" in rs.verdict_banner.text()
+    assert state_mod.load_state(state_mod.state_path()).skip_groups == ("sbg",)
+    rs.set_skip_groups(())
+    run_check(app, window, root)
+    assert "PROBLEM FOUND" in rs.verdict_banner.text() and "NOT CHECKED" not in rs.verdict_banner.text()
+
+
+def test_nothing_ticked_cannot_start_a_check(window, tmp_path):
+    rs = window.run_screen
+    assert rs.set_folder(str(drive(tmp_path))) and rs.check_button.isEnabled()
+    rs.set_skip_groups(["paperwork", "photos", "lasers", "sbg", "technical"])
+    assert not rs.check_button.isEnabled() and "at least one" in rs.status_label.text()
+    rs.start_check()
+    assert not rs.is_busy()
+    rs.group_boxes["photos"].setChecked(True)
+    assert rs.check_button.isEnabled()

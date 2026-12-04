@@ -26,6 +26,13 @@ Double-click `launch.bat` (or run `uv run qcdata-gui`).
 
 1. **Run** — choose the drive (remembered next time, even if the drive letter
    changed), tick the day (the newest is ticked), press **Check**.
+   Under **What to check** there are five tick boxes, all ticked to start:
+   **Paperwork** (C1, C2, C7, C11, C22, C23), **Photos** (C3–C6, C14, C15, C19),
+   **Lasers** (C10, C18), **SBG** (C20, C21) and **Technical info** (C8, C9, C16,
+   C17). Untick one to leave that kind of data out; unticking SBG also skips the
+   slow read of the SBG files. The window and the report then say
+   **NOT CHECKED: …**, so a PASS can't be taken for a full pass. The ticks are
+   remembered; they do not change `config.yaml`.
 2. **Results** — the section list: red **RE-COLLECT** cards, yellow **NEEDS A
    LOOK** cards, one green line for the sections that are fine. Below that, the
    things not tied to one section, the Daily, sessions with no section, and a

@@ -65,6 +65,8 @@
         {% elif r.overall_verdict == "WARN" %}Some things need a look before you sign off. See “What to do” below.
         {% else %}Data is missing or wrong. See “What to do” below before you leave.{% endif %}
       </div>
+      {% if r.not_checked %}<div class="sub"><strong>NOT CHECKED this time: {{ r.not_checked | join(', ') }}.</strong>
+        This result does not cover them.</div>{% endif %}
     </div>
   </section>
 

@@ -77,7 +77,13 @@ def banner(data: dict[str, Any]) -> Banner:
         text = f"NEEDS A LOOK - {n} section(s) need a look" if n else "NEEDS A LOOK - see the Results tab"
     else:
         text = f"PASS - all {t['fine']} section(s) are fine"
-    return Banner(verdict, text)
+    return Banner(verdict, text + not_checked_text(data))
+
+
+def not_checked_text(data: dict[str, Any]) -> str:
+    """Says plainly which kinds of data were left out, so a PASS can't be read as a full pass."""
+    left_out = data.get("not_checked") or []
+    return f"  (NOT CHECKED: {', '.join(left_out)})" if left_out else ""
 
 
 def summary_text(data: dict[str, Any]) -> str:
@@ -85,7 +91,7 @@ def summary_text(data: dict[str, Any]) -> str:
     sessions = sum(d["stats"]["runs_checked"] for d in data["days"])
     return (f"{t['recollect']} section(s) to re-collect ({t['recollect_km']:.2f} km), "
             f"{t['look']} need a look, {t['fine']} fine. "
-            f"{sessions} session(s) checked in {data['timing']['seconds']:.0f} s.")
+            f"{sessions} session(s) checked in {data['timing']['seconds']:.0f} s.{not_checked_text(data)}")
 
 
 COLLECTED_HEADERS = ("Day", "Session", "Status", "Section", "Length km", "Crew comment")

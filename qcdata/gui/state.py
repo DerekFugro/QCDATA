@@ -1,6 +1,7 @@
 """Remembered folders: qcdata_state.json beside the app (else %APPDATA%\\QCDATA).
 
-Only the drive/folder to check and the optional log folder are kept. The data
+Only the drive/folder to check, the optional log folder and the kinds of data
+left unticked are kept. The data
 drive's letter can change (F: one day, G: the next), so a remembered folder
 that is gone is looked for on each `data_drives` letter. No Qt in here.
 """
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
 from qcdata.config.locations import app_dir
+from qcdata.core import groups
 
 STATE_NAME = "qcdata_state.json"
 
@@ -21,6 +23,7 @@ STATE_NAME = "qcdata_state.json"
 class State:
     folder: str = ""
     log_folder: str = ""
+    skip_groups: tuple[str, ...] = ()        # core.groups keys left unticked
 
 
 def state_path() -> Path:
@@ -38,7 +41,9 @@ def load_state(path: Path | None = None) -> State:
         return State()
     if not isinstance(raw, dict):
         return State()
-    return State(folder=str(raw.get("folder") or ""), log_folder=str(raw.get("log_folder") or ""))
+    skip = raw.get("skip_groups")
+    return State(folder=str(raw.get("folder") or ""), log_folder=str(raw.get("log_folder") or ""),
+                 skip_groups=groups.clean(skip if isinstance(skip, list) else ()))
 
 
 def save_state(state: State, path: Path | None = None) -> bool:
@@ -46,7 +51,8 @@ def save_state(state: State, path: Path | None = None) -> bool:
     path = path or state_path()
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        Path(path).write_text(json.dumps({"folder": state.folder, "log_folder": state.log_folder}, indent=2),
+        Path(path).write_text(json.dumps({"folder": state.folder, "log_folder": state.log_folder,
+                                         "skip_groups": list(groups.clean(state.skip_groups))}, indent=2),
                               encoding="utf-8")
         return True
     except OSError:

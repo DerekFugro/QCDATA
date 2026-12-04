@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from qcdata.config.schema import Config
-from qcdata.core import explain
+from qcdata.core import explain, groups
 from qcdata.core.checks import REGISTRY, CheckContext
 from qcdata.core.discovery import Manifest, discover
 from qcdata.core.loader import DayData, DayTiming, load_days, time_day
@@ -38,6 +38,7 @@ class CheckRun:
     days: dict[str, DayResult]
     verdict: Severity
     seconds: float
+    skipped_groups: tuple[str, ...] = ()     # kinds of data left out of this run (core.groups keys)
 
 
 def available_days(m: Manifest) -> list[str]:
@@ -94,12 +95,12 @@ def _stats(day: DayData, findings: list[Finding], ctx: CheckContext) -> dict:
     }
 
 
-def check_day(day: DayData, cfg: Config) -> DayResult:
+def check_day(day: DayData, cfg: Config, skip_checks: frozenset[str] = frozenset()) -> DayResult:
     t0 = time.monotonic()
     ctx = CheckContext(day, cfg)
     findings: list[Finding] = []
     for check in REGISTRY:
-        if not cfg.enabled(check.id):
+        if not cfg.enabled(check.id) or check.id in skip_checks:
             continue
         try:
             findings += check.run(ctx)
@@ -117,21 +118,28 @@ def check_day(day: DayData, cfg: Config) -> DayResult:
 
 
 def run(target: Path, cfg: Config, days: list[str] | None = None, extra_log_dir: Path | None = None,
-        *, read_lasers: bool = True, read_sbg_raw: bool = True, progress=None) -> CheckRun:
-    """`progress`, if given, is called with one short plain line per step."""
+        *, read_lasers: bool = True, read_sbg_raw: bool = True, progress=None,
+        skip_groups=()) -> CheckRun:
+    """`progress`, if given, is called with one short plain line per step.
+    `skip_groups` (core.groups keys) leaves those kinds of data unchecked;
+    skipping SBG also skips the slow read of the SBG files."""
     t0 = time.monotonic()
     say = progress or (lambda msg: None)
     say("Looking at the drive")
     manifest = discover(Path(target), cfg, extra_log_dir)
     chosen = sorted(days) if days else default_days(manifest)
+    skipped = groups.clean(skip_groups)
+    skip_checks = groups.skipped_checks(skipped)
+    if groups.SBG in skipped:
+        read_sbg_raw = False
     loaded = load_days(manifest, chosen, cfg, read_lasers=read_lasers, read_sbg_raw=read_sbg_raw,
                        progress=progress)
     results = {}
     for d in chosen:
         say(f"{d}: checking")
-        results[d] = check_day(loaded[d], cfg)
+        results[d] = check_day(loaded[d], cfg, skip_checks)
     return CheckRun(Path(target), manifest, results, worst(r.verdict for r in results.values()),
-                    time.monotonic() - t0)
+                    time.monotonic() - t0, skipped)
 
 
 # Convenience for tests and the report: findings split by section.

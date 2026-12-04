@@ -6,12 +6,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from qcdata.config.locations import config_path
 from qcdata.config.schema import ConfigError, default_config, load_config
-from qcdata.core import engine
+from qcdata.core import engine, groups
 from qcdata.core.discovery import NotASignoffFolder, discover
 from qcdata.core.report_data import plain_day
 from qcdata.gui import state as state_mod
@@ -50,6 +50,8 @@ class RunScreen(QWidget):
         self.days_list = QListWidget()
         self.select_all_button = QPushButton("Select all")
         self.select_none_button = QPushButton("None")
+        self.groups_label = QLabel("What to check")
+        self.group_boxes = {g.key: self._create_group_box(g) for g in groups.GROUPS}
         self.check_button = QPushButton("Check")
         self.progress_bar = QProgressBar()
         self.status_label = QLabel("")
@@ -79,6 +81,13 @@ class RunScreen(QWidget):
         self.main_layout.addLayout(self.log_layout)
         self.main_layout.addLayout(self.days_button_layout)
         self.main_layout.addWidget(self.days_list, 1)
+        self.groups_layout = QHBoxLayout()
+        self.groups_layout.setSpacing(styles.GROUP_BOX_SPACING)
+        for box in self.group_boxes.values():
+            self.groups_layout.addWidget(box)
+        self.groups_layout.addStretch(1)
+        self.main_layout.addWidget(self.groups_label)
+        self.main_layout.addLayout(self.groups_layout)
         self.main_layout.addWidget(self.check_button)
         self.main_layout.addWidget(self.progress_bar)
         self.main_layout.addWidget(self.status_label)
@@ -93,6 +102,8 @@ class RunScreen(QWidget):
         self.select_all_button.clicked.connect(self._on_select_all_button_clicked)
         self.select_none_button.clicked.connect(self._on_select_none_button_clicked)
         self.days_list.itemChanged.connect(self._on_days_list_item_changed)
+        for box in self.group_boxes.values():
+            box.toggled.connect(self._on_group_box_toggled)
         self.check_button.clicked.connect(self._on_check_button_clicked)
         self.open_report_button.clicked.connect(self._on_open_report_button_clicked)
 
@@ -100,6 +111,7 @@ class RunScreen(QWidget):
     def _apply_styles(self):
         self.folder_label.setObjectName("heading")
         self.days_label.setObjectName("heading")
+        self.groups_label.setObjectName("heading")
         self.log_folder_label.setObjectName("muted")
         self.status_label.setObjectName("status")
         self.status_label.setWordWrap(True)
@@ -141,6 +153,7 @@ class RunScreen(QWidget):
         folder, message = state_mod.resolve_remembered(st.folder, cfg.data_drives)
         log_folder, _ = state_mod.resolve_remembered(st.log_folder, cfg.data_drives)
         self.log_folder_input.setText(log_folder)
+        self.set_skip_groups(st.skip_groups)
         if folder:
             self.set_folder(folder)
         if message:
@@ -161,6 +174,22 @@ class RunScreen(QWidget):
         self.status_label.setText("Tick the day to check, then press Check.")
         self._update_check_button()
         return True
+
+    def _create_group_box(self, group: groups.Group) -> QCheckBox:
+        """Factory - one tick box for one kind of data. Ticked means it is checked."""
+        box = QCheckBox(group.label)
+        box.setToolTip(group.hint)
+        box.setChecked(True)
+        return box
+
+    def skip_groups(self) -> tuple[str, ...]:
+        """The kinds of data left unticked."""
+        return tuple(key for key, box in self.group_boxes.items() if not box.isChecked())
+
+    def set_skip_groups(self, skip) -> None:
+        skip = set(groups.clean(skip))
+        for key, box in self.group_boxes.items():
+            box.setChecked(key not in skip)
 
     def _log_folder(self) -> Path | None:
         text = self.log_folder_input.text().strip()
@@ -199,7 +228,9 @@ class RunScreen(QWidget):
 
     def _update_check_button(self) -> None:
         busy = self._worker is not None
-        self.check_button.setEnabled(bool(self.folder_path_input.text()) and bool(self.selected_days()) and not busy)
+        something = len(self.skip_groups()) < len(self.group_boxes)
+        self.check_button.setEnabled(bool(self.folder_path_input.text()) and bool(self.selected_days())
+                                     and something and not busy)
 
     def _on_browse_button_clicked(self):
         cfg = self._config()
@@ -227,18 +258,26 @@ class RunScreen(QWidget):
     def _on_days_list_item_changed(self, _item):
         self._update_check_button()
 
+    def _on_group_box_toggled(self, _ticked: bool):
+        if len(self.skip_groups()) == len(self.group_boxes):
+            self.status_label.setText("Tick at least one kind of data to check.")
+        self._update_check_button()
+
     def _on_check_button_clicked(self):
         self.start_check()
 
     def start_check(self) -> None:
         if self._worker is not None or not self.folder_path_input.text() or not self.selected_days():
             return
+        if len(self.skip_groups()) == len(self.group_boxes):
+            return
         self._report_path = None
         self.verdict_banner.setVisible(False)
         self.open_report_button.setVisible(False)
         self.progress_bar.setRange(0, BUSY)             # moving bar: the check is running
         self.status_label.setText("Starting the check...")
-        self._worker = CheckWorker(Path(self.folder_path_input.text()), self.selected_days(), self._log_folder(), self)
+        self._worker = CheckWorker(Path(self.folder_path_input.text()), self.selected_days(), self._log_folder(), self,
+                                   skip_groups=self.skip_groups())
         self._worker.progress.connect(self._on_worker_progress)
         self._worker.done.connect(self._on_worker_done)
         self._worker.failed.connect(self._on_worker_failed)
@@ -251,7 +290,8 @@ class RunScreen(QWidget):
 
     def _on_worker_done(self, payload: dict):
         self.show_result(payload)
-        state_mod.save_state(state_mod.State(self.folder_path_input.text(), self.log_folder_input.text()),
+        state_mod.save_state(state_mod.State(self.folder_path_input.text(), self.log_folder_input.text(),
+                                             self.skip_groups()),
                              self._state_path)
         self.check_finished.emit(payload)
 

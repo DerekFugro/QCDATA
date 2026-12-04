@@ -21,16 +21,19 @@ class CheckWorker(QThread):
     done = Signal(object)        # dict: data, html (Path|None), csv (Path|None), note (str)
     failed = Signal(str)
 
-    def __init__(self, target: Path, days: list[str], log_folder: Path | None, parent=None):
+    def __init__(self, target: Path, days: list[str], log_folder: Path | None, parent=None,
+                 skip_groups=()):
         super().__init__(parent)
         self._target = Path(target)
         self._days = list(days)
         self._log_folder = log_folder
+        self._skip_groups = tuple(skip_groups)
 
     def run(self) -> None:  # noqa: D401 - QThread entry point
         try:
             cfg = load_config(config_path())
-            result = engine.run(self._target, cfg, self._days, self._log_folder, progress=self.progress.emit)
+            result = engine.run(self._target, cfg, self._days, self._log_folder, progress=self.progress.emit,
+                                skip_groups=self._skip_groups)
             if not result.days:
                 self.failed.emit(f"{self._target} has no days to check.")
                 return

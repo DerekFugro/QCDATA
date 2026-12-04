@@ -11,6 +11,7 @@ from typing import Any
 
 from qcdata import __version__
 from qcdata.revision import revision
+from qcdata.core import groups
 from qcdata.core.checks.base import cap, rd_label
 from qcdata.core.parsers.daily import comment_kind
 from qcdata.core.engine import CheckRun, by_section
@@ -173,6 +174,7 @@ def build(result: CheckRun, generated_at: datetime | None = None) -> dict[str, A
         "app": "QCDATA", "version": __version__, "revision": revision(),
         "timing": {"seconds": round(result.seconds, 1)},
         "section_totals": totals,
+        "not_checked": groups.labels(result.skipped_groups),
         "generated_at": when.isoformat(timespec="seconds"),
         "checked_at_words": f"{when:%B} {when.day}, {when.year} at {when:%I:%M %p}".replace(" 0", " "),
         "target": str(result.target), "target_name": target_name(result.target),

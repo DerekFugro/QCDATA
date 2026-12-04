@@ -28,6 +28,13 @@ report giving a non-technical crew member a PASS / WARN / FAIL verdict.
 - GUI: `qcdata/gui/` (run / results / settings screens, `QThread` worker,
   remembered folders in `qcdata_state.json`, Qt-free `view_models.py`).
   Still owed: Derek's layout review, and the `launch.bat` clean-machine check.
+- "What to check" tick boxes on the run screen (Derek, 2026-12-04: five groups, not
+  one box per check): `qcdata/core/groups.py` maps Paperwork / Photos / Lasers /
+  SBG / Technical info to check ids; `engine.run(skip_groups=...)`. Skipping SBG
+  also skips the raw SBG read. The report data carries `not_checked`, and the
+  banner and HTML say "NOT CHECKED: ...". Ticks live in the state file, never in
+  `config.yaml`. A new check must be added to a group (a test enforces it).
+  Window only: the command line has no flag for groups.
 - Reports now carry `revision` (`qcdata/revision.py`) and per-day timing.
 - 162 tests green with sample data. Batch007 `SBGIssue` copy: every known answer
   for Oct 19, 20, 22 found. **Not tested:** Oct 30/31 and Nov 3 cases and
